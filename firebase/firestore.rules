@@ -1,6 +1,6 @@
 rules_version = '2';
 
-// PEŁNE reguły projektu Firebase zakupy-8ec54 = Zakupy + Powrót + Na szczycie + Waga + Sklep rodzinny.
+// PEŁNE reguły projektu Firebase zakupy-8ec54 = Zakupy + Powrót + Na szczycie + Waga + Zdjęcia + Sklep rodzinny.
 // Firestore ma jeden zestaw reguł na bazę: publikuj TEN plik (zastępuje T_rex_3/lista-zakupow/firebase/firestore.rules).
 // Testy: firebase/test (npm test - emulator).
 //
@@ -28,6 +28,11 @@ rules_version = '2';
 // Waga (T_rex_3/waga/SYNC.md):
 //   waga/{uid}                     pomiary wagi: e{"RRRR-MM-DD": {w, t}}, goal, updatedAt, v -
 //                                  zapisują zegarek (Side Service) i telefon; tylko właściciel
+//
+// Zdjęcia (T_rex_3/zdjecia/ARCHIWUM.md):
+//   archiwum/{uid}                 spis wybranych zdjęć z biblioteki: items (JSON jako tekst), v, count, updatedAt
+//   archiwum/{uid}/zdjecia/{id}    jpeg (bajty, ≤ 300 KB), t - wgrywa narzędzie na PC kontem właściciela,
+//                                  czyta telefon; tylko właściciel
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -99,6 +104,29 @@ service cloud.firestore {
     match /waga/{uid} {
       allow read, delete: if signedIn() && request.auth.uid == uid;
       allow create, update: if signedIn() && request.auth.uid == uid && validWaga(request.resource.data);
+    }
+
+    // Zdjęcia - archiwum wybranych zdjęć z biblioteki jednej osoby; widzi i zmienia tylko właściciel
+    function validArchiwum(data) {
+      return data.items is string
+        && data.v is number
+        && (!('count' in data) || data.count is number);
+    }
+
+    function validArchiwumZdjecie(data) {
+      return data.jpeg is bytes
+        && data.jpeg.size() > 0 && data.jpeg.size() <= 307200
+        && (!('t' in data) || data.t is number);
+    }
+
+    match /archiwum/{uid} {
+      allow read, delete: if signedIn() && request.auth.uid == uid;
+      allow create, update: if signedIn() && request.auth.uid == uid && validArchiwum(request.resource.data);
+
+      match /zdjecia/{photoId} {
+        allow read, delete: if signedIn() && request.auth.uid == uid;
+        allow create, update: if signedIn() && request.auth.uid == uid && validArchiwumZdjecie(request.resource.data);
+      }
     }
 
     // Książka adresowa: można odczytać tylko pojedynczy wpis znając dokładny e-mail

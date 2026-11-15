@@ -7,6 +7,7 @@ import {
   initializeTestEnvironment,
 } from "@firebase/rules-unit-testing";
 import {
+  Bytes,
   Timestamp,
   arrayRemove,
   arrayUnion,
@@ -346,6 +347,46 @@ describe("Waga (waga/{uid})", () => {
     await assertFails(setDoc(doc(db(MEMBER), `waga/${MEMBER.uid}`), { ...weights, goal: "78" }));
     await assertFails(setDoc(doc(db(MEMBER), `waga/${MEMBER.uid}`), { ...weights, v: "1" }));
     await assertSucceeds(setDoc(doc(db(MEMBER), `waga/${MEMBER.uid}`), { e: {}, v: 1 }));
+  });
+});
+
+describe("Zdjęcia (archiwum/{uid})", () => {
+  const index = { v: 1, count: 1, items: '[{"id":"3f9a0c1d2e4b","t":1404390000000,"c":"Nad morzem","s":8}]', updatedAt: serverTimestamp() };
+  const jpeg = (n) => Bytes.fromUint8Array(new Uint8Array(n).fill(7));
+  const photo = (n = 1000) => ({ jpeg: jpeg(n), t: 1404390000000 });
+  const photoPath = (u) => `archiwum/${u.uid}/zdjecia/3f9a0c1d2e4b`;
+
+  test("właściciel wgrywa spis i zdjęcia, czyta je i usuwa; inni nic", async () => {
+    await assertSucceeds(setDoc(doc(db(MEMBER), `archiwum/${MEMBER.uid}`), index));
+    await assertSucceeds(setDoc(doc(db(MEMBER), photoPath(MEMBER)), photo()));
+    await assertSucceeds(getDoc(doc(db(MEMBER), `archiwum/${MEMBER.uid}`)));
+    await assertSucceeds(getDoc(doc(db(MEMBER), photoPath(MEMBER))));
+    await assertSucceeds(getDocs(collection(db(MEMBER), `archiwum/${MEMBER.uid}/zdjecia`)));
+    await assertFails(getDoc(doc(db(OUTSIDER), `archiwum/${MEMBER.uid}`)));
+    await assertFails(getDoc(doc(db(OUTSIDER), photoPath(MEMBER))));
+    await assertFails(getDocs(collection(db(OUTSIDER), `archiwum/${MEMBER.uid}/zdjecia`)));
+    await assertFails(getDocs(collection(db(OUTSIDER), "archiwum")));
+    await assertFails(setDoc(doc(db(OUTSIDER), photoPath(MEMBER)), photo()));
+    await assertFails(setDoc(doc(db(OUTSIDER), `archiwum/${MEMBER.uid}`), index));
+    await assertFails(deleteDoc(doc(db(OUTSIDER), photoPath(MEMBER))));
+    await assertSucceeds(deleteDoc(doc(db(MEMBER), photoPath(MEMBER))));
+    await assertSucceeds(deleteDoc(doc(db(MEMBER), `archiwum/${MEMBER.uid}`)));
+  });
+
+  test("spis: items tekstem, v liczbą; zdjęcie: jpeg bajtami do 300 KB", async () => {
+    await assertFails(setDoc(doc(db(MEMBER), `archiwum/${MEMBER.uid}`), { ...index, items: [] }));
+    await assertFails(setDoc(doc(db(MEMBER), `archiwum/${MEMBER.uid}`), { ...index, v: "1" }));
+    await assertFails(setDoc(doc(db(MEMBER), `archiwum/${MEMBER.uid}`), { v: 1 }));
+    await assertFails(setDoc(doc(db(MEMBER), photoPath(MEMBER)), { jpeg: "abc", t: 1 }));
+    await assertFails(setDoc(doc(db(MEMBER), photoPath(MEMBER)), photo(0)));
+    await assertFails(setDoc(doc(db(MEMBER), photoPath(MEMBER)), photo(307201)));
+    await assertFails(setDoc(doc(db(MEMBER), photoPath(MEMBER)), { ...photo(), t: "dziś" }));
+    await assertSucceeds(setDoc(doc(db(MEMBER), photoPath(MEMBER)), photo(307200)));
+  });
+
+  test("konto anonimowe nie zakłada archiwum", async () => {
+    await assertFails(setDoc(doc(db(ANON), `archiwum/${ANON.uid}`), index));
+    await assertFails(setDoc(doc(db(ANON), photoPath(ANON)), photo()));
   });
 });
 
