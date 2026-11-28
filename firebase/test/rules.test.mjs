@@ -390,6 +390,74 @@ describe("Zdjęcia (archiwum/{uid})", () => {
   });
 });
 
+describe("MapyChodzone (trasy/{id})", () => {
+  const trasa = (u, extra = {}) => ({
+    v: 1,
+    nazwa: "Rabka → Turbacz",
+    region: "wyspowy-gorce",
+    tryb: "szlakami",
+    powrot: false,
+    unikajStromych: false,
+    punkty: [
+      { x: 19.96, y: 49.6, r: "start", n: "Rabka-Zdrój" },
+      { x: 20.11, y: 49.54, r: "cel" },
+    ],
+    slad: "_p~iF~ps|U_ulLnnqC",
+    trudnyTeren: {},
+    uwagi: [],
+    azymuty: [],
+    dlugosc: 12400,
+    podejscia: 850,
+    zejscia: 120,
+    ownerId: u.uid,
+    members: [u.uid],
+    memberEmails: { [u.uid]: u.email },
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+    t: 1764300000000,
+    ...extra,
+  });
+
+  test("właściciel zapisuje, czyta, zmienia i usuwa; obcy nic", async () => {
+    await assertSucceeds(setDoc(doc(db(MEMBER), "trasy/t1"), trasa(MEMBER)));
+    await assertSucceeds(getDoc(doc(db(MEMBER), "trasy/t1")));
+    await assertSucceeds(getDocs(query(collection(db(MEMBER), "trasy"), where("members", "array-contains", MEMBER.uid))));
+    await assertSucceeds(updateDoc(doc(db(MEMBER), "trasy/t1"), { nazwa: "Turbacz", updatedAt: serverTimestamp() }));
+    await assertFails(getDoc(doc(db(OUTSIDER), "trasy/t1")));
+    await assertFails(getDocs(collection(db(OUTSIDER), "trasy")));
+    await assertFails(updateDoc(doc(db(OUTSIDER), "trasy/t1"), { nazwa: "Moja" }));
+    await assertFails(deleteDoc(doc(db(OUTSIDER), "trasy/t1")));
+    await assertSucceeds(deleteDoc(doc(db(MEMBER), "trasy/t1")));
+  });
+
+  test("nie założy trasy na cudze konto ani z obcymi osobami", async () => {
+    await assertFails(setDoc(doc(db(OUTSIDER), "trasy/t2"), trasa(MEMBER)));
+    await assertFails(setDoc(doc(db(MEMBER), "trasy/t2"), trasa(MEMBER, { members: [MEMBER.uid, OUTSIDER.uid] })));
+  });
+
+  test("pola trasy: nazwa, punkty, ślad", async () => {
+    await assertFails(setDoc(doc(db(MEMBER), "trasy/t3"), trasa(MEMBER, { nazwa: "" })));
+    await assertFails(setDoc(doc(db(MEMBER), "trasy/t3"), trasa(MEMBER, { nazwa: "x".repeat(101) })));
+    await assertFails(setDoc(doc(db(MEMBER), "trasy/t3"), trasa(MEMBER, { punkty: [{ x: 1, y: 2, r: "start" }] })));
+    await assertFails(setDoc(doc(db(MEMBER), "trasy/t3"), trasa(MEMBER, { slad: [1, 2] })));
+    await assertFails(setDoc(doc(db(MEMBER), "trasy/t3"), trasa(MEMBER, { v: "1" })));
+    await assertSucceeds(setDoc(doc(db(MEMBER), "trasy/t3"), trasa(MEMBER)));
+    await assertFails(updateDoc(doc(db(MEMBER), "trasy/t3"), { slad: 5 }));
+  });
+
+  test("udostępniona trasa: znajomy czyta i może się wypisać, właściciela nie usunie", async () => {
+    await assertSucceeds(setDoc(doc(db(MEMBER), "trasy/t4"), trasa(MEMBER)));
+    await assertSucceeds(
+      updateDoc(doc(db(MEMBER), "trasy/t4"), { members: arrayUnion(NEW.uid), [`memberEmails.${NEW.uid}`]: NEW.email })
+    );
+    await assertSucceeds(getDoc(doc(db(NEW), "trasy/t4")));
+    await assertFails(updateDoc(doc(db(NEW), "trasy/t4"), { members: arrayRemove(MEMBER.uid) }));
+    await assertFails(deleteDoc(doc(db(NEW), "trasy/t4")));
+    await assertSucceeds(updateDoc(doc(db(NEW), "trasy/t4"), { members: arrayRemove(NEW.uid) }));
+    await assertFails(getDoc(doc(db(NEW), "trasy/t4")));
+  });
+});
+
 describe("konto anonimowe (PRZEGLAD.md #6)", () => {
   test("nie sprawdzi, czy e-mail ma konto, i nie zapisze swojego", async () => {
     await env.withSecurityRulesDisabled(async (ctx) => {
@@ -418,6 +486,11 @@ describe("konto anonimowe (PRZEGLAD.md #6)", () => {
     );
     await assertFails(setDoc(doc(db(ANON), `korona/${ANON.uid}`), { climbs: {}, v: 1 }));
     await assertFails(setDoc(doc(db(ANON), `waga/${ANON.uid}`), { e: {}, v: 1 }));
+    await assertFails(
+      setDoc(doc(db(ANON), "trasy/ta"), {
+        v: 1, nazwa: "X", region: "tatry", punkty: [{}, {}], slad: "", ownerId: ANON.uid, members: [ANON.uid],
+      })
+    );
     await assertFails(getDoc(doc(db(ANON), "groups/g1")));
   });
 });

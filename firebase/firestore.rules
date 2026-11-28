@@ -1,6 +1,6 @@
 rules_version = '2';
 
-// PEŁNE reguły projektu Firebase zakupy-8ec54 = Zakupy + Powrót + Na szczycie + Waga + Zdjęcia + Sklep rodzinny.
+// PEŁNE reguły projektu Firebase zakupy-8ec54 = Zakupy + Powrót + Na szczycie + Waga + Zdjęcia + MapyChodzone + Sklep rodzinny.
 // Firestore ma jeden zestaw reguł na bazę: publikuj TEN plik (zastępuje T_rex_3/lista-zakupow/firebase/firestore.rules).
 // Testy: firebase/test (npm test - emulator).
 //
@@ -33,6 +33,11 @@ rules_version = '2';
 //   archiwum/{uid}                 spis wybranych zdjęć z biblioteki: items (JSON jako tekst), v, count, updatedAt
 //   archiwum/{uid}/zdjecia/{id}    jpeg (bajty, ≤ 300 KB), t - wgrywa narzędzie na PC kontem właściciela,
 //                                  czyta telefon; tylko właściciel
+//
+// MapyChodzone (T_rex_3/mapychodzone/phone/lib/konto):
+//   trasy/{trasaId}                trasa zapisana w telefonie albo w przeglądarce: nazwa, region, punkty[],
+//                                  slad (zakodowany ślad), tryb, opcje, ownerId, members[], memberEmails{} -
+//                                  jak miejsca z Powrotu (members gotowe na udostępnianie znajomym)
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -80,6 +85,25 @@ service cloud.firestore {
         && request.auth.uid in request.resource.data.members
         && validPlace(request.resource.data);
       allow update: if signedIn() && validMembersChange() && validPlace(request.resource.data);
+      allow delete: if signedIn() && request.auth.uid == resource.data.ownerId;
+    }
+
+    // MapyChodzone - trasy na koncie; ślad to tekst (ok. 12 znaków na punkt, dokument ≤ 1 MiB)
+    function validTrasa(data) {
+      return data.nazwa is string && data.nazwa.size() > 0 && data.nazwa.size() <= 100
+        && data.region is string && data.region.size() <= 60
+        && data.punkty is list && data.punkty.size() >= 2 && data.punkty.size() <= 200
+        && data.slad is string && data.slad.size() <= 800000
+        && data.v is number;
+    }
+
+    match /trasy/{trasaId} {
+      allow read: if signedIn() && request.auth.uid in resource.data.members;
+      allow create: if signedIn()
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.members == [request.auth.uid]
+        && validTrasa(request.resource.data);
+      allow update: if signedIn() && validMembersChange() && validTrasa(request.resource.data);
       allow delete: if signedIn() && request.auth.uid == resource.data.ownerId;
     }
 
