@@ -38,6 +38,8 @@ rules_version = '2';
 //   trasy/{trasaId}                trasa zapisana w telefonie albo w przeglądarce: nazwa, region, punkty[],
 //                                  slad (zakodowany ślad), tryb, opcje, ownerId, members[], memberEmails{} -
 //                                  jak miejsca z Powrotu (members gotowe na udostępnianie znajomym)
+//   miejsca/{miejsceId}            „Moje miejsca” (parking, nocleg, źródło…): nazwa, rodzaj, notatka, lat, lon,
+//                                  t (czas zmiany z urządzenia), v, ownerId, members[], memberEmails{} - jak trasy
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -104,6 +106,27 @@ service cloud.firestore {
         && request.resource.data.members == [request.auth.uid]
         && validTrasa(request.resource.data);
       allow update: if signedIn() && validMembersChange() && validTrasa(request.resource.data);
+      allow delete: if signedIn() && request.auth.uid == resource.data.ownerId;
+    }
+
+    // MapyChodzone - moje miejsca na koncie (id nadaje urządzenie: miejsce zapisane offline ma je od razu)
+    function validMiejsce(data) {
+      return data.nazwa is string && data.nazwa.size() > 0 && data.nazwa.size() <= 100
+        && data.rodzaj is string && data.rodzaj.size() <= 20
+        && data.notatka is string && data.notatka.size() <= 2000
+        && data.lat is number && data.lat >= -90 && data.lat <= 90
+        && data.lon is number && data.lon >= -180 && data.lon <= 180
+        && data.t is number
+        && data.v is number;
+    }
+
+    match /miejsca/{miejsceId} {
+      allow read: if signedIn() && request.auth.uid in resource.data.members;
+      allow create: if signedIn()
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.members == [request.auth.uid]
+        && validMiejsce(request.resource.data);
+      allow update: if signedIn() && validMembersChange() && validMiejsce(request.resource.data);
       allow delete: if signedIn() && request.auth.uid == resource.data.ownerId;
     }
 

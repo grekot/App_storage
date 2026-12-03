@@ -458,6 +458,79 @@ describe("MapyChodzone (trasy/{id})", () => {
   });
 });
 
+describe("MapyChodzone (miejsca/{id})", () => {
+  const miejsce = (u, extra = {}) => ({
+    v: 1,
+    nazwa: "Parking pod Turbaczem",
+    rodzaj: "parking",
+    notatka: "płatny 20 zł",
+    lat: 49.5428,
+    lon: 20.1114,
+    t: 1764300000000,
+    ownerId: u.uid,
+    members: [u.uid],
+    memberEmails: { [u.uid]: u.email },
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+    ...extra,
+  });
+
+  test("właściciel zapisuje, czyta swoje, zmienia i usuwa; obcy nic", async () => {
+    await assertSucceeds(setDoc(doc(db(MEMBER), "miejsca/m1"), miejsce(MEMBER)));
+    await assertSucceeds(getDoc(doc(db(MEMBER), "miejsca/m1")));
+    await assertSucceeds(
+      getDocs(query(collection(db(MEMBER), "miejsca"), where("members", "array-contains", MEMBER.uid)))
+    );
+    await assertSucceeds(
+      updateDoc(doc(db(MEMBER), "miejsca/m1"), {
+        nazwa: "Parking Koninki", rodzaj: "inne", notatka: "", t: 1764300001000, updatedAt: serverTimestamp(),
+      })
+    );
+    await assertFails(getDoc(doc(db(OUTSIDER), "miejsca/m1")));
+    await assertFails(getDocs(collection(db(OUTSIDER), "miejsca")));
+    await assertFails(updateDoc(doc(db(OUTSIDER), "miejsca/m1"), { nazwa: "Moje" }));
+    await assertFails(deleteDoc(doc(db(OUTSIDER), "miejsca/m1")));
+    await assertSucceeds(deleteDoc(doc(db(MEMBER), "miejsca/m1")));
+  });
+
+  test("nie założy miejsca na cudze konto ani z obcymi osobami", async () => {
+    await assertFails(setDoc(doc(db(OUTSIDER), "miejsca/m2"), miejsce(MEMBER)));
+    await assertFails(setDoc(doc(db(MEMBER), "miejsca/m2"), miejsce(MEMBER, { members: [MEMBER.uid, OUTSIDER.uid] })));
+  });
+
+  test("pola miejsca: nazwa, rodzaj, notatka, położenie, czas", async () => {
+    const zle = [
+      { nazwa: "" },
+      { nazwa: "x".repeat(101) },
+      { rodzaj: 3 },
+      { rodzaj: "x".repeat(21) },
+      { notatka: "x".repeat(2001) },
+      { notatka: null },
+      { lat: 91 },
+      { lon: -181 },
+      { lat: "49.5" },
+      { t: "teraz" },
+      { v: "1" },
+    ];
+    for (const z of zle) await assertFails(setDoc(doc(db(MEMBER), "miejsca/m3"), miejsce(MEMBER, z)));
+    await assertSucceeds(setDoc(doc(db(MEMBER), "miejsca/m3"), miejsce(MEMBER, { notatka: "x".repeat(2000) })));
+    await assertFails(updateDoc(doc(db(MEMBER), "miejsca/m3"), { lat: 100 }));
+    await assertFails(updateDoc(doc(db(MEMBER), "miejsca/m3"), { ownerId: OUTSIDER.uid }));
+  });
+
+  test("udostępnione: osoba widzi i może wyjść, ale nie usuwa właściciela ani miejsca", async () => {
+    await assertSucceeds(setDoc(doc(db(MEMBER), "miejsca/m4"), miejsce(MEMBER)));
+    await assertSucceeds(
+      updateDoc(doc(db(MEMBER), "miejsca/m4"), { members: arrayUnion(NEW.uid), [`memberEmails.${NEW.uid}`]: NEW.email })
+    );
+    await assertSucceeds(getDoc(doc(db(NEW), "miejsca/m4")));
+    await assertFails(updateDoc(doc(db(NEW), "miejsca/m4"), { members: arrayRemove(MEMBER.uid) }));
+    await assertFails(deleteDoc(doc(db(NEW), "miejsca/m4")));
+    await assertSucceeds(updateDoc(doc(db(NEW), "miejsca/m4"), { members: arrayRemove(NEW.uid) }));
+    await assertFails(getDoc(doc(db(NEW), "miejsca/m4")));
+  });
+});
+
 describe("konto anonimowe (PRZEGLAD.md #6)", () => {
   test("nie sprawdzi, czy e-mail ma konto, i nie zapisze swojego", async () => {
     await env.withSecurityRulesDisabled(async (ctx) => {
@@ -489,6 +562,11 @@ describe("konto anonimowe (PRZEGLAD.md #6)", () => {
     await assertFails(
       setDoc(doc(db(ANON), "trasy/ta"), {
         v: 1, nazwa: "X", region: "tatry", punkty: [{}, {}], slad: "", ownerId: ANON.uid, members: [ANON.uid],
+      })
+    );
+    await assertFails(
+      setDoc(doc(db(ANON), "miejsca/ma"), {
+        v: 1, nazwa: "X", rodzaj: "inne", notatka: "", lat: 50, lon: 20, t: 1, ownerId: ANON.uid, members: [ANON.uid],
       })
     );
     await assertFails(getDoc(doc(db(ANON), "groups/g1")));
